@@ -103,8 +103,10 @@ h1 span { display: block; }
 .status { margin: 18px 0 0; padding: 10px 14px; border-radius: 8px; background: var(--wash); font-weight: 650; font-size: 15px; }
 .status.taken { background: var(--green-wash); color: var(--green); }
 .status.ring { background: var(--red-wash); color: var(--red-ink); }
-.empty-card .addr { color: var(--rule); }
-.empty-card .hint { max-width: 30ch; color: var(--ink-2); font-size: 17px; }
+.empty-card { min-height: 0; }
+.empty-card .addr.quiet { max-width: 8ch; margin-bottom: 18px; }
+.empty-card .hint { max-width: 36ch; color: var(--ink-2); font-size: 17px; margin: 0 0 22px; }
+.btn-big { padding: 14px 28px; font-size: 18px; }
 @keyframes arrive { from { background: #fff6c7; } to { background: transparent; } }
 
 /* the rubber stamp */

@@ -129,7 +129,11 @@
     const lead = s && id ? s.leads[id] : null;
     if (!lead) {
       el.className = 'house empty-card';
-      el.innerHTML = '<div class="tab">No lead open</div><p class="flag">Demo property</p><h2 class="addr">No call yet</h2><p class="where">Macomb, Oakland, Wayne, St. Clair</p><p class="hint">The first call of the morning opens its house here, on both desks at once. Press <b>Start the morning</b>.</p>';
+      const running = s && (s.beat > 0 || s.waiting) || startedLocally;
+      el.innerHTML = `<div class="tab">8:40 AM, before the first call</div><p class="flag">Demo property · Macomb County, MI</p>
+        <h2 class="addr quiet">The phones are quiet.</h2>
+        <p class="hint">At 8:41 a seller in Roseville fills in the form. At 9:12 she calls from her cell, and nobody picks up. Her house opens here, on both desks at once.</p>
+        <button class="btn btn-red btn-big" type="button" data-start ${running ? 'disabled' : ''}>${running ? 'Starting…' : 'Start the morning'}</button>`;
       return;
     }
     el.className = 'house';
@@ -289,7 +293,11 @@
     const row = e.target.closest('[data-lead]');
     if (row && row.dataset.lead) { userFocus = Number(row.dataset.lead); render(); if (innerWidth <= 760) $('#house').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   });
-  $('#start').addEventListener('click', () => { const c = primary() || Object.values(clients)[0]; if (c.send({ t: 'start' })) { startedLocally = true; render(); } });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#start, [data-start]')) return;
+    const c = primary() || Object.values(clients)[0];
+    if (c.send({ t: 'start' })) { startedLocally = true; render(); }
+  });
   $('#reset').addEventListener('click', () => { const c = primary() || Object.values(clients)[0]; c.send({ t: 'reset' }); userFocus = null; startedLocally = false; });
   const nt = $('#newtab');
   if (view) { nt.textContent = 'Back to both desks'; nt.href = `${location.pathname}?s=${sid}`; nt.removeAttribute('target'); }
