@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Call desk concept</title>
+<meta name="description" content="A working shared inbox and call queue for a Metro Detroit cash home buyer, on simulated Twilio webhooks. Fictional sellers.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="ink"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="2.2"/></filter>
+</svg>
+
+<header class="mast">
+  <p class="mast-name">Jan's Cash Offer · Call desk concept</p>
+  <p class="mast-sim">Working demo · Simulated calls and texts · Fictional sellers</p>
+</header>
+
+<main>
+<section class="morning" aria-labelledby="h-morning">
+  <div class="intro">
+    <h1 id="h-morning"><span>One seller.</span> <span>Two reps.</span> <span>A clear next step.</span></h1>
+    <div class="intro-side">
+      <p class="lede">A Tuesday morning at a cash buyer's desk in Macomb County, played fast. Denise fills in the form, then calls from her cell. Nobody picks up. You play both reps, Dana and Luis. Each desk keeps its own live connection to the server.</p>
+      <div class="controls">
+        <button id="start" class="btn btn-red" type="button">Start the morning</button>
+        <button id="reset" class="btn btn-line" type="button">Reset</button>
+        <a id="newtab" class="textlink" target="_blank" rel="noopener">Open Luis in a new tab</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="clockbar">
+    <p class="clock"><span id="clock">8:40</span><small>AM Eastern, simulated</small></p>
+    <ol class="beats" id="beats">
+      <li data-step="0"><time>8:41</time>Denise fills in the form</li>
+      <li data-step="1"><time>9:12</time>She calls. Nobody answers</li>
+      <li data-step="2" class="you"><time>You</time>Claim the call</li>
+      <li data-step="3"><time>9:16</time>Her brother writes in</li>
+      <li data-step="4"><time>9:18</time>She texts; a text bounces</li>
+      <li data-step="5" class="you"><time>You</time>Reply to her text</li>
+      <li data-step="6"><time>9:31</time>A promised callback is due</li>
+    </ol>
+    <p class="prompt" id="prompt" aria-live="polite"></p>
+  </div>
+
+  <div class="stage" id="stage">
+    <aside class="desk" data-rep="dana" aria-label="Dana's desk"></aside>
+    <article class="house" id="house" aria-live="polite"></article>
+    <div class="switch" role="tablist" aria-label="Which desk to show">
+      <button type="button" role="tab" data-show="dana" aria-selected="true">Dana's desk</button>
+      <button type="button" role="tab" data-show="luis" aria-selected="false">Luis's desk</button>
+    </div>
+    <aside class="desk" data-rep="luis" aria-label="Luis's desk"></aside>
+  </div>
+
+  <details class="wire" id="wire-box">
+    <summary><span>What the phone system sent</span><small>Simulated Twilio webhooks, each signed and checked before the desk reads it</small></summary>
+    <ol id="wire"></ol>
+  </details>
+</section>
+
+<section class="fails" aria-labelledby="h-fails">
+  <div class="fails-head">
+    <h2 id="h-fails">How it fails, and what stops it</h2>
+    <p>Five ways a home-grown CRM lets a seller slip. Each defense below has tests that fail when the defense is removed. Press a button to replay the case on a fresh desk, live, on this server.</p>
+    <p class="proofline" id="proofline"></p>
+  </div>
+
+  <article class="fail" data-card="duplicates">
+    <h3>The same seller ends up on file twice</h3>
+    <div class="fail-text">
+      <p class="without">Denise types 586.555.0142 on the form, then calls from +1 586 555 0142. Without a guard, the desk makes two records and two reps call her with two offers. Her brother writes in from his own phone: a third record, same house.</p>
+      <p class="stops">Every number is stored in one format. A house is matched on its address, however it is typed. A number two people share shows "2 possible matches" and waits for a person: nobody is merged in silence.</p>
+    </div>
+    <div class="fail-proof"></div>
+  </article>
+
+  <article class="fail" data-card="lost">
+    <h3>A lead that never makes it in</h3>
+    <div class="fail-text">
+      <p class="without">A caller who is not on file, a form with a mistyped number, a text from a new phone. Each is easy to drop, and nobody calls back a lead nobody can see.</p>
+      <p class="stops">Every call, text and form creates or joins a lead, or waits in the inbox to be matched. A rep cannot close a text thread while a newer text sits unread in it.</p>
+    </div>
+    <div class="fail-proof"></div>
+  </article>
+
+  <article class="fail" data-card="missed">
+    <h3>A missed call nobody sees</h3>
+    <div class="fail-text">
+      <p class="without">The call rings out on one rep's phone, the voicemail sits in a mailbox, and the seller phones the next buyer on the list.</p>
+      <p class="stops">The phone system's own "nobody answered" signal opens a missed call on every desk at once. It stays until a person closes it. If the assigned rep is offline, the caller goes to voicemail and the call still lands. One rep claims it; the others see who.</p>
+    </div>
+    <div class="fail-proof"></div>
+  </article>
+
+  <article class="fail" data-card="integrations">
+    <h3>The phone system and the CRM fall out of step</h3>
+    <div class="fail-text">
+      <p class="without">Twilio's updates can arrive twice, late, or out of order. Without a guard, a finished call flips back to "ringing", one missed call counts three times, and anyone who finds the address can post fake calls.</p>
+      <p class="stops">Each update is applied once. A call's progress never moves backwards. Every request must carry Twilio's signature, checked against the desk's public address.</p>
+    </div>
+    <div class="fail-proof"></div>
+  </article>
+
+  <article class="fail" data-card="slow">
+    <h3>Screens that crawl after a few years of leads</h3>
+    <div class="fail-text">
+      <p class="without">The next-calls list and the inbox read every lead ever entered. A few years in, every click waits.</p>
+      <p class="stops">Both screens read from small indexes that hold only live work. A benchmark fills the same database with 50,000 fictional leads and times both.</p>
+    </div>
+    <div class="fail-proof"></div>
+  </article>
+</section>
+</main>
+
+<footer class="foot">
+  <p>Built by Frederic de Lavenne de Choulot with Claude Code. The code, the tests and a blueprint for a production build, including where I would push back, are on <a href="https://github.com/fred1433/jco-call-desk">GitHub</a>.</p>
+  <p class="small">Runs on a Cloudflare Worker with one Durable Object per visit. No AI model runs on this page. Twilio is simulated; webhook fields follow <a href="https://www.twilio.com/docs/voice/twiml/dial">Twilio's Dial</a>, <a href="https://www.twilio.com/docs/voice/api/call-resource">Call</a>, <a href="https://www.twilio.com/docs/messaging/guides/track-outbound-message-status">message status</a> and <a href="https://www.twilio.com/docs/usage/webhooks/webhooks-security">webhook security</a> docs. Every seller, number and street is fictional. Not affiliated with Jan's Cash Offer; no company data is used.</p>
+  <p class="book"><a class="btn btn-red" href="https://cal.theaipipe.com">Book 15 minutes to talk it through</a></p>
+</footer>
+<script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "name": "jco-call-desk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A shared inbox and call queue on simulated Twilio webhooks, one Durable Object per demo session.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "bench": "node tools/bench.mjs",
+    "proof": "node tools/proof.mjs",
+    "mutants": "node tools/mutants.mjs"
+  },
+  "devDependencies": {
+    "twilio": "^5.13.1",
+    "wrangler": "^4.169.1"
+  }
+}
