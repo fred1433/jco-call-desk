@@ -259,7 +259,7 @@ h1 span { display: block; }
   .facts { grid-template-columns: 1fr 1fr; }
   .stamp { right: 12px; top: 54px; }
   .stamp b { font-size: 25px; }
-  .stamp.taken { top: auto; bottom: 18px; right: 14px; }
+  .stamp.taken { top: 150px; right: 12px; }
   .stamp.taken b { font-size: 17px; }
   .switch { display: grid; grid-template-columns: 1fr 1fr; order: 2; background: var(--wash); border-radius: 999px; padding: 4px; }
   .switch button { border: 0; background: transparent; padding: 9px 8px; border-radius: 999px; font-weight: 700; font-size: 15px; cursor: pointer; }
