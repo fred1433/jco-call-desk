@@ -1,6 +1,6 @@
 {
- "sha": "0c1a3dd4550521987d87c5f6dcc73d252ff79155",
- "short": "0c1a3dd",
+ "sha": "5ca4a7e729aedf0c2e35085b597043e68d2803f2",
+ "short": "5ca4a7e",
  "date": "2026-11-30",
  "machine": "Apple M1 Max, Node v26.8.2, node:sqlite",
  "tests": {
@@ -17,8 +17,8 @@
   "tasks": 44448,
   "open": 60,
   "runs": 400,
-  "queue_p95_ms": 7.64,
-  "inbox_p95_ms": 1.801,
+  "queue_p95_ms": 2.934,
+  "inbox_p95_ms": 0.447,
   "budgets": {
    "queue": 30,
    "inbox": 10
