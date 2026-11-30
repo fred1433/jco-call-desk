@@ -41,7 +41,7 @@ export function runMutants({ quiet = false } = {}) {
     const src = readFileSync(path, 'utf8');
     if (!src.includes(from)) { results.push({ card, name, caught: false, error: 'pattern not found' }); continue; }
     writeFileSync(path, src.replace(from, to));
-    const r = spawnSync(process.execPath, ['--test', 'test/'], { cwd: dir, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, ['--test', 'test/*.test.js'], { cwd: dir, encoding: 'utf8' });
     const failed = (r.stdout.match(/^✖ (.+?) \(\d/gm) || []).map((l) => l.replace(/^✖ /, '').replace(/ \(\d.*$/, ''));
     results.push({ card, name, caught: r.status !== 0, failing: [...new Set(failed)].slice(0, 3) });
     if (!quiet) console.log(`${r.status !== 0 ? 'caught    ' : 'NOT CAUGHT'}  [${card}] ${name}${failed[0] ? `  <- ${failed[0]}` : ''}`);

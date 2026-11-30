@@ -9,7 +9,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.js\"",
     "bench": "node tools/bench.mjs",
     "proof": "node tools/proof.mjs",
     "mutants": "node tools/mutants.mjs"
