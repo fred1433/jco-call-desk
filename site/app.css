@@ -281,3 +281,6 @@ h1 span { display: block; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+@media (max-width: 760px) {
+  .beats:not(:has(.done, .now)) li:first-child { display: block; }
+}
