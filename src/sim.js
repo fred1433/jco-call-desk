@@ -45,6 +45,7 @@ export function seed(desk) {
 const call = (sid, from, to, status) => ({ AccountSid: ACCOUNT, ApiVersion: '2010-04-01', CallSid: sid, CallStatus: status, Direction: 'inbound', From: from, To: to });
 
 // A beat is a list of steps; `d` is the pause in ms before the step. Steps that wait for a person end a beat.
+// Steps marked `leg` exist only if the seller's call rang a rep (<Dial>); a call sent straight to voicemail has none.
 export function beatSteps(n, desk, extra = {}) {
   const S = JSON.parse(desk.meta('sids'));
   const recUrl = `https://api.twilio.com/2010-04-01/Accounts/${ACCOUNT}/Recordings/${S.re}`;
@@ -56,15 +57,15 @@ export function beatSteps(n, desk, extra = {}) {
     case 2: return [
       { d: 2600, clock: T(9, 12) },
       { d: 300, hook: 'voice', p: call(S.ca, '+15865550142', ADS, 'ringing') },
-      { d: 700, hook: 'call-status', p: leg('initiated', 0) },
+      { d: 700, hook: 'call-status', p: leg('initiated', 0), leg: true },
       { d: 0, beat: 2 }];
     case 3: return [
       { d: 4200, clock: T(9, 12, 30) },
-      { d: 0, hook: 'call-status', p: leg('no-answer', 2) },
-      { d: 800, hook: 'dial-action', p: dial },
-      { d: 1000, hook: 'call-status', p: leg('ringing', 1) },
-      { d: 800, hook: 'dial-action', p: dial },
-      { d: 600, hook: 'dial-action', p: dial },
+      { d: 0, hook: 'call-status', p: leg('no-answer', 2), leg: true },
+      { d: 800, hook: 'dial-action', p: dial, leg: true },
+      { d: 1000, hook: 'call-status', p: leg('ringing', 1), leg: true },
+      { d: 800, hook: 'dial-action', p: dial, leg: true },
+      { d: 600, hook: 'dial-action', p: dial, leg: true },
       { d: 900, clock: T(9, 13, 20) },
       { d: 0, hook: 'record-action', p: { ...call(S.ca, '+15865550142', ADS, 'in-progress'), RecordingUrl: recUrl, RecordingDuration: '41', Digits: 'hangup' } },
       { d: 800, hook: 'recording', p: { AccountSid: ACCOUNT, CallSid: S.ca, RecordingSid: S.re, RecordingUrl: recUrl, RecordingStatus: 'completed', RecordingDuration: '41', RecordingChannels: '1', RecordingSource: 'RecordVerb' } },

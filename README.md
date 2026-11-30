@@ -4,7 +4,8 @@ Live demo: https://theaipipe.com/demos/jco-call-desk/
 
 A working shared inbox and ranked call queue for a small team that buys houses for cash in Metro Detroit.
 A seller fills in the form, calls from a number typed another way, nobody picks up, and the missed call
-lands on every rep's desk, on the right house, until one rep claims it. Calls and texts are simulated;
+lands on every rep's desk, on the right house, until one rep claims it. The page opens at that moment (9:12);
+"Replay from 8:40" plays the morning from the start. Calls and texts are simulated;
 the webhooks follow Twilio's documentation and are signed and checked exactly as Twilio's own SDK does.
 Every seller, number and street is fictional. No AI model is called at runtime.
 
@@ -31,8 +32,8 @@ npm install
 npm test               # the whole suite (node:test, node:sqlite; Node 24 or newer)
 npm run bench          # 50,000 fictional leads; p95 of the next-calls list and the inbox
 npm run bench -- 200000
-npm run mutants        # removes 20 defenses one at a time; exits 1 if any removal goes unnoticed
-npm run proof          # on a committed tree: runs all of the above and writes site/proof.json for the page
+npm run mutants        # removes each defense (28) one at a time; exits 1 if any removal goes unnoticed
+npm run proof          # on a committed tree: runs the tests, the benchmark and the mutants, writes site/proof.json
 npx wrangler deploy    # needs a Cloudflare account and route; serves site/ and the Durable Object
 ```
 
@@ -46,6 +47,7 @@ npx wrangler deploy    # needs a Cloudflare account and route; serves site/ and 
   token, and posts them through the same validation path a real request takes.
 - Not simulated: the decisions. Matching, missed calls, claims, the version check on closing, ordering rules and
   the queue all run in the Durable Object, on the same code the tests run.
+- Times are shown in Detroit time (`America/Detroit`), daylight saving included.
 - The demo token in `src/runner.js` is public on purpose. It proves the validation path; it connects to nothing.
 
 ## Sources

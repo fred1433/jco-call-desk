@@ -7,6 +7,7 @@ import { integrations } from '../src/lab.js';
 import { computeSignature, isValidSignature } from '../src/signature.js';
 import { DEMO_TOKEN, publicBase } from '../src/runner.js';
 import { DENISE } from '../src/sim.js';
+import { hm } from '../src/desk.js';
 
 const URL_ = `${publicBase('testsession01')}/twilio/voice`;
 const P = { AccountSid: 'AC1', CallSid: 'CA' + '9'.repeat(32), CallStatus: 'ringing', From: '+15865550142', To: '+15865550101', Direction: 'inbound' };
@@ -102,4 +103,19 @@ test('[integrations] the live replay passes', async () => {
   const { desk, run } = makeDesk();
   const r = await integrations(desk, run);
   assert.ok(r.pass, JSON.stringify(r.lines, null, 1));
+});
+
+test('[integrations] times read in Detroit time, winter and summer alike', () => {
+  assert.equal(hm(Date.UTC(2026, 11, 1, 14, 12)), '9:12');
+  assert.equal(hm(Date.UTC(2026, 6, 1, 13, 12)), '9:12');
+});
+
+test('[integrations] a caller who hangs up without a message: the log says so, and the missed call stays open', async () => {
+  const { desk, run } = makeDesk();
+  desk.db.tx(() => desk.ingestForm(DENISE));
+  await run.send('voice', P, ALL);
+  await run.send('dial-action', { ...P, CallStatus: 'in-progress', DialCallStatus: 'no-answer', DialBridged: 'false' }, ALL);
+  const r = await run.send('record-action', { ...P, CallStatus: 'completed', RecordingDuration: '0', Digits: 'hangup' }, ALL);
+  assert.match(r.verdict, /No voicemail/);
+  assert.equal(desk.db.one("SELECT state FROM tasks WHERE kind = 'missed_call'").state, 'open');
 });

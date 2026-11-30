@@ -27,7 +27,15 @@ export const MUTANTS = [
   ['integrations', 'The signature is checked on any URL the request claims', 'src/runner.js', 'const ok = await isValidSignature(this.token, this.url(hook), params, header);', 'const ok = !!header;'],
   ['slow', 'No index on a rep\'s live leads', 'src/schema.js', "`CREATE INDEX IF NOT EXISTS idx_leads_rep_active ON leads (assigned_rep) WHERE status = 'active'`,", ''],
   ['slow', 'No index on open work', 'src/schema.js', "`CREATE INDEX IF NOT EXISTS idx_tasks_open ON tasks (opened_at) WHERE state = 'open'`,", ''],
-  ['slow', 'The next-calls rule forgets promised callbacks', 'src/desk.js', 'WHEN l.callback_due IS NOT NULL AND l.callback_due <= ? THEN 0 WHEN', 'WHEN l.callback_due IS NOT NULL AND l.callback_due <= ? THEN 9 WHEN'],
+  ['slow', 'The next-calls rule forgets promised callbacks', 'src/desk.js', 'WHEN callback_due IS NOT NULL AND callback_due <= now THEN 0 WHEN', 'WHEN callback_due IS NOT NULL AND callback_due <= now THEN 9 WHEN'],
+  ['duplicates', 'A form after an unknown call opens a second lead', 'src/desk.js', 'const waiting = key ? this.db.one(', 'const waiting = false ? this.db.one('],
+  ['duplicates', 'A seller with two houses is filed on the latest one', 'src/desk.js', 'if (leadIds.length > 1) return {', 'if (leadIds.length > 1) return { leadId: leadIds[0], contactId: cs[0].id, matched: \'one\', e164 }; if (false) return {'],
+  ['lost', 'A caller to match can be closed unmatched', 'src/desk.js', "if (m && m.kind === 'match' && m.state === 'open') return", 'if (false) return'],
+  ['lost', 'A closed match still counts as filed', 'src/desk.js', "t.ref_sid = c.call_sid AND t.kind = 'match' AND t.state = 'open'", "t.ref_sid = c.call_sid AND t.kind = 'match'"],
+  ['lost', 'A new text after a reply cannot be answered', 'src/desk.js', 'version = version + 1, reply_sid = NULL, detail', 'version = version + 1, detail'],
+  ['lost', 'Two heirs share one text thread', 'src/desk.js', "AND state = 'open' AND json_extract(detail, '$.from') = ?\", id.leadId, from);", "AND state = 'open' AND ? IS NOT NULL\", id.leadId, from);"],
+  ['missed', 'A seller who hangs up during the ring leaves no missed call', 'src/desk.js', "if (leg === 'rep' && NOBODY_ANSWERED.has(p.CallStatus)", "if (false && NOBODY_ANSWERED.has(p.CallStatus)"],
+  ['missed', 'A claimed call stays on the other rep\'s list', 'src/desk.js', 'AND (t.owner IS NULL OR t.owner = me.rep) GROUP BY', 'GROUP BY'],
 ];
 
 export function runMutants({ quiet = false } = {}) {

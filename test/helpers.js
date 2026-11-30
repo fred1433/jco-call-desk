@@ -14,12 +14,13 @@ export function makeDesk(path = ':memory:') {
 export const n = (desk, sql, ...a) => desk.db.one(sql, ...a).n;
 
 // Plays the whole morning in Node: same steps, same webhooks, same signature check, no timers.
-export async function playMorning({ claimAs = 'dana', replyAs = 'luis' } = {}) {
+export async function playMorning({ claimAs = 'dana', replyAs = 'luis', online = () => ALL, prePlay = false } = {}) {
   const { desk, run } = makeDesk();
   desk.db.tx(() => seed(desk));
   const queue = [];
-  const scene = new Scene(desk, run, { schedule: (s) => queue.push(...s), online: () => ALL });
-  scene.start();
+  const scene = new Scene(desk, run, { schedule: (s) => queue.push(...s), online });
+  if (prePlay) await scene.prePlay(); else scene.start();
+  if (prePlay && desk.meta('waiting') === 'claim') queue.push({ d: 0 });
   const act = (op, task, r) => { scene.afterAction(op, task, r); return r; };
   while (queue.length) {
     await scene.step(queue.shift());

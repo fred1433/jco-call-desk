@@ -19,18 +19,18 @@
 </svg>
 
 <header class="mast">
-  <p class="mast-name">Jan's Cash Offer · Call desk concept</p>
-  <p class="mast-sim">Working demo · Simulated calls and texts · Fictional sellers</p>
+  <p class="mast-name">Call desk concept, built for Jan's Cash Offer by Frederic de Lavenne de Choulot</p>
+  <p class="mast-sim"><span class="wd">Working demo · </span>Simulated calls and texts · Fictional sellers</p>
 </header>
 
 <main>
 <section class="morning" aria-labelledby="h-morning">
   <div class="intro">
-    <h1 id="h-morning"><span>One seller.</span> <span>Two reps.</span> <span>A clear next step.</span></h1>
+    <h1 id="h-morning"><span>One house.</span> <span>Two reps.</span> <span>A clear next step.</span></h1>
     <div class="intro-side">
-      <p class="lede">A Tuesday morning at a cash buyer's desk in Macomb County, played fast. Denise fills in the form, then calls from her cell. Nobody picks up. You play both reps, Dana and Luis. Each desk keeps its own live connection to the server.</p>
+      <p class="lede">9:12 on a Tuesday in Macomb County. Denise filled in the form, then called from her cell, and nobody picked up. You play both reps, Dana and Luis.</p>
       <div class="controls">
-        <button id="start" class="btn btn-red" type="button">Start the morning</button>
+        <button id="replay" class="btn btn-line" type="button">Replay from 8:40</button>
         <button id="reset" class="btn btn-line" type="button">Reset</button>
         <a id="newtab" class="textlink" target="_blank" rel="noopener">Open Luis in a new tab</a>
       </div>
@@ -38,13 +38,13 @@
   </div>
 
   <div class="clockbar">
-    <p class="clock"><span id="clock">8:40</span><small>AM Eastern, simulated</small></p>
+    <p class="clock"><span id="clock">9:13</span><small>AM in Detroit, simulated</small></p>
     <ol class="beats" id="beats">
       <li data-step="0"><time>8:41</time>Denise fills in the form</li>
       <li data-step="1"><time>9:12</time>She calls. Nobody answers</li>
       <li data-step="2" class="you"><time>You</time>Claim the call</li>
       <li data-step="3"><time>9:16</time>Her brother writes in</li>
-      <li data-step="4"><time>9:18</time>She texts; a text bounces</li>
+      <li data-step="4"><time>9:18</time>She texts in; another text bounces</li>
       <li data-step="5" class="you"><time>You</time>Reply to her text</li>
       <li data-step="6"><time>9:31</time>A promised callback is due</li>
     </ol>
@@ -70,7 +70,7 @@
 <section class="fails" aria-labelledby="h-fails">
   <div class="fails-head">
     <h2 id="h-fails">How it fails, and what stops it</h2>
-    <p>Five ways a home-grown CRM lets a seller slip. Each defense below has tests that fail when the defense is removed. Press a button to replay the case on a fresh desk, live, on this server.</p>
+    <p>Five ways a home-grown CRM lets a seller slip. Each defense has tests, and removing the defense makes them fail. Press a button to replay the case on a fresh desk, live, on this server.</p>
     <p class="proofline" id="proofline"></p>
   </div>
 
@@ -78,7 +78,7 @@
     <h3>The same seller ends up on file twice</h3>
     <div class="fail-text">
       <p class="without">Denise types 586.555.0142 on the form, then calls from +1 586 555 0142. Without a guard, the desk makes two records and two reps call her with two offers. Her brother writes in from his own phone: a third record, same house.</p>
-      <p class="stops">Every number is stored in one format. A house is matched on its address, however it is typed. A number two people share shows "2 possible matches" and waits for a person: nobody is merged in silence.</p>
+      <p class="stops">Every number is stored in one format. A house is matched on its address, whatever the case, punctuation or suffix ("Ct." or "COURT"). A call before the form opens a house that the form then completes. A number that fits two houses shows "2 possible matches" and waits for a person: nobody is merged in silence.</p>
     </div>
     <div class="fail-proof"></div>
   </article>
@@ -87,7 +87,7 @@
     <h3>A lead that never makes it in</h3>
     <div class="fail-text">
       <p class="without">A caller who is not on file, a form with a mistyped number, a text from a new phone. Each is easy to drop, and nobody calls back a lead nobody can see.</p>
-      <p class="stops">Every call, text and form creates or joins a lead, or waits in the inbox to be matched. A rep cannot close a text thread while a newer text sits unread in it.</p>
+      <p class="stops">Every call, text and form creates or joins a lead, or waits in the inbox until a rep files it on a house; it cannot be closed before. A rep cannot close a text thread while a newer text sits unread in it.</p>
     </div>
     <div class="fail-proof"></div>
   </article>
@@ -96,7 +96,7 @@
     <h3>A missed call nobody sees</h3>
     <div class="fail-text">
       <p class="without">The call rings out on one rep's phone, the voicemail sits in a mailbox, and the seller phones the next buyer on the list.</p>
-      <p class="stops">The phone system's own "nobody answered" signal opens a missed call on every desk at once. It stays until a person closes it. If the assigned rep is offline, the caller goes to voicemail and the call still lands. One rep claims it; the others see who.</p>
+      <p class="stops">The phone system's own "nobody answered" signals, from the dial result or from the rep's phone when the seller hangs up first, open a missed call on every desk at once. It stays until a person closes it. If the assigned rep is offline, the caller goes to voicemail and the call still lands. One rep claims it: it moves to that rep's list, and the others see who.</p>
     </div>
     <div class="fail-proof"></div>
   </article>
@@ -105,7 +105,7 @@
     <h3>The phone system and the CRM fall out of step</h3>
     <div class="fail-text">
       <p class="without">Twilio's updates can arrive twice, late, or out of order. Without a guard, a finished call flips back to "ringing", one missed call counts three times, and anyone who finds the address can post fake calls.</p>
-      <p class="stops">Each update is applied once. A call's progress never moves backwards. Every request must carry Twilio's signature, checked against the desk's public address.</p>
+      <p class="stops">Each update is applied once. A call's progress never moves backwards. Every Twilio webhook must carry Twilio's signature, checked against the desk's public address.</p>
     </div>
     <div class="fail-proof"></div>
   </article>
@@ -114,7 +114,7 @@
     <h3>Screens that crawl after a few years of leads</h3>
     <div class="fail-text">
       <p class="without">The next-calls list and the inbox read every lead ever entered. A few years in, every click waits.</p>
-      <p class="stops">Both screens read from small indexes that hold only live work. A benchmark fills the same database with 50,000 fictional leads and times both.</p>
+      <p class="stops">Both screens read from small indexes that hold only live work. A benchmark in the repository fills the same schema with 50,000 fictional leads and times both; the button asks this server's database how it reads them.</p>
     </div>
     <div class="fail-proof"></div>
   </article>

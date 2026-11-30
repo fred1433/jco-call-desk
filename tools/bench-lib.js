@@ -56,9 +56,9 @@ export function measure(desk, runs = 400) {
   const plan = (sql, ...a) => desk.db.all(`EXPLAIN QUERY PLAN ${sql}`, ...a).map((r) => r.detail);
   return {
     runs,
-    queue_p95_ms: p95((i) => desk.db.all(QUEUE_SQL, REPS[i % 2], now, now, 25)),
+    queue_p95_ms: p95((i) => desk.db.all(QUEUE_SQL, REPS[i % 2], now, 25)),
     inbox_p95_ms: p95(() => desk.db.all(INBOX_SQL, 50)),
-    queue_plan: plan(QUEUE_SQL, 'dana', now, now, 25),
+    queue_plan: plan(QUEUE_SQL, 'dana', now, 25),
     inbox_plan: plan(INBOX_SQL, 50),
   };
 }

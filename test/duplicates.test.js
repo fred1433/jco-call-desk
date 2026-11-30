@@ -53,3 +53,52 @@ test('[duplicates] the live replay passes', async () => {
   const r = await duplicates(desk, run);
   assert.ok(r.pass, JSON.stringify(r.lines, null, 1));
 });
+
+test('[duplicates] an unknown caller, then the form from the same number: the address completes the same lead, never a second one', async () => {
+  const { desk, run } = makeDesk();
+  await run.send('voice', call('CA' + '3'.repeat(32), '+15865550142'), ALL);
+  const first = desk.db.one('SELECT lead_id FROM calls').lead_id;
+  const f = desk.db.tx(() => desk.ingestForm(DENISE));
+  assert.equal(f.leadId, first);
+  assert.equal(n(desk, 'SELECT COUNT(*) AS n FROM leads'), 1);
+  assert.equal(n(desk, 'SELECT COUNT(*) AS n FROM houses'), 1);
+  const card = desk.leadCard(first);
+  assert.equal(card.street, DENISE.street);
+  assert.equal(card.people.length, 1);
+  assert.equal(card.people[0].name, DENISE.name);
+  await run.send('voice', call('CA' + '4'.repeat(32), '+15865550142'), ALL);
+  assert.equal(desk.db.one('SELECT lead_id FROM calls WHERE call_sid = ?', 'CA' + '4'.repeat(32)).lead_id, first);
+  assert.equal(desk.orphans(), 0);
+});
+
+test('[duplicates] a text before the form, and an heir who calls before giving the address of a house already on file: one lead per house', async () => {
+  const { desk, run } = makeDesk();
+  await run.send('sms-in', { MessageSid: 'SM' + '8'.repeat(32), From: '+15865550142', To: '+15865550101', Body: 'Do you buy houses?' }, ALL);
+  const f = desk.db.tx(() => desk.ingestForm(DENISE));
+  assert.equal(n(desk, 'SELECT COUNT(*) AS n FROM leads'), 1);
+  assert.equal(desk.db.one('SELECT lead_id FROM messages').lead_id, f.leadId);
+  const RAYCALL = 'CA' + '5'.repeat(32);
+  await run.send('voice', call(RAYCALL, '+12485550187'), ALL);
+  await run.send('dial-action', { ...call(RAYCALL, '+12485550187'), CallStatus: 'in-progress', DialCallStatus: 'no-answer', DialBridged: 'false' }, ALL);
+  assert.equal(n(desk, 'SELECT COUNT(*) AS n FROM leads'), 2);
+  const r = desk.db.tx(() => desk.ingestForm(RAY));
+  assert.equal(r.leadId, f.leadId);
+  assert.equal(n(desk, 'SELECT COUNT(*) AS n FROM leads'), 1);
+  assert.equal(n(desk, 'SELECT COUNT(*) AS n FROM houses'), 1);
+  assert.equal(desk.db.one('SELECT lead_id FROM calls WHERE call_sid = ?', RAYCALL).lead_id, f.leadId);
+  assert.equal(desk.db.one("SELECT lead_id FROM tasks WHERE kind = 'missed_call'").lead_id, f.leadId);
+  assert.equal(desk.leadCard(f.leadId).people.length, 2);
+  assert.equal(desk.orphans(), 0);
+});
+
+test('[duplicates] one seller with two houses calls: both houses are shown, none is picked in silence', async () => {
+  const { desk, run } = makeDesk();
+  desk.db.tx(() => desk.ingestForm({ name: 'Pat Lisk', phone: '586-555-0190', street: '77 Emberline Ct', city: 'Warren' }));
+  desk.db.tx(() => desk.ingestForm({ name: 'Pat Lisk', phone: '586-555-0190', street: '902 Halvering Ave', city: 'Redford' }));
+  assert.equal(n(desk, 'SELECT COUNT(*) AS n FROM contacts'), 1);
+  const r = await run.send('voice', call('CA' + '6'.repeat(32), '+15865550190'), ALL);
+  assert.match(r.verdict, /2 possible matches/);
+  assert.equal(desk.db.one('SELECT lead_id FROM calls').lead_id, null);
+  const t = desk.db.one("SELECT * FROM tasks WHERE kind = 'match'");
+  assert.deepEqual(JSON.parse(t.detail).candidates.map((c) => c.street).sort(), ['77 Emberline Ct', '902 Halvering Ave']);
+});

@@ -15,11 +15,13 @@
   const NAMES = { dana: 'Dana', luis: 'Luis' };
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const hm = (t) => { if (!t) return ''; const d = new Date(t - 5 * 3600e3); const h = d.getUTCHours(); return `${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+  // Detroit time, daylight saving included (same rule as src/desk.js).
+  const DETROIT = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', hour: 'numeric', minute: '2-digit', hour12: true });
+  const hm = (t) => { if (!t) return ''; const p = Object.fromEntries(DETROIT.formatToParts(new Date(t)).map((x) => [x.type, x.value])); return `${p.hour}:${p.minute}`; };
   const day = (t, now) => { const d = Math.floor((now - t) / 86400e3); return d >= 1 ? (d === 1 ? 'yesterday' : `${d} days ago`) : hm(t); };
 
   let userFocus = null; let lastServerFocus = null; let mobileRep = view || 'dana';
-  const notes = {}; const fresh = new Set(); let pressStamp = null; let startedLocally = false;
+  const notes = {}; const fresh = new Set(); let pressStamp = null; let replaying = false; let pageNote = null;
 
   class Client {
     constructor(rep) { this.rep = rep; this.seq = 0; this.epoch = null; this.state = null; this.manual = false; this.status = 'connecting'; this.retry = 0; this.pending = new Map(); this.connect(); }
@@ -29,7 +31,7 @@
       ws.onopen = () => { this.retry = 0; ws.send(JSON.stringify({ t: 'hello', since: this.seq, epoch: this.epoch })); };
       ws.onmessage = (e) => {
         const m = JSON.parse(e.data);
-        if (m.t === 'reset') { this.seq = 0; this.epoch = null; userFocus = null; startedLocally = false; return; }
+        if (m.t === 'reset') { this.seq = 0; this.epoch = null; userFocus = null; return; }
         if (m.t === 'ack') { const cb = this.pending.get(m.id); this.pending.delete(m.id); if (cb) cb(m); return; }
         if (m.t !== 'update') return;
         if (this.epoch && m.state.epoch !== this.epoch) this.seq = 0;
@@ -58,7 +60,10 @@
   }
 
   const clients = Object.fromEntries(REPS.map((r) => [r, new Client(r)]));
-  const primary = () => Object.values(clients).filter((c) => c.state).sort((a, b) => b.seq - a.seq)[0];
+  // The page draws from a desk that is still connected; a desk that was cut keeps an old copy of the state.
+  const isLive = (c) => c.ws && c.ws.readyState === 1;
+  const primary = () => Object.values(clients).filter((c) => c.state).sort((a, b) => (isLive(b) - isLive(a)) || (b.seq - a.seq))[0];
+  const liveClient = () => Object.values(clients).find(isLive) || null;
 
   // Animations answer only server-confirmed events.
   function react(client, evs) {
@@ -91,6 +96,7 @@
   };
 
   function renderBeats(s) {
+    if (s && s.beat > 0) replaying = false;
     const { done, now } = s ? STEP(s) : { done: [], now: null };
     document.querySelectorAll('#beats li').forEach((li) => {
       const i = Number(li.dataset.step);
@@ -100,14 +106,12 @@
     });
     const p = $('#prompt');
     const w = s && s.waiting;
-    p.textContent = w === 'claim' ? 'Missed call on both desks. Press "I\'ve got it" as Dana or as Luis.'
+    p.textContent = pageNote ? pageNote.text
+      : w === 'claim' ? 'Missed call on both desks. Press "I\'ve got it" on the house card, as Dana or as Luis.'
       : w === 'reply' ? 'Denise texted back. Reply from either desk; watch the status come back.'
-      : w === 'done' ? 'That was the morning. Try the cases below, or reset and play it again.' : '';
-    $('#clock').textContent = s ? hm(s.clock) : '8:40';
-    const start = $('#start');
-    const running = s && (s.beat > 0 || s.waiting) || startedLocally;
-    start.disabled = !!running;
-    start.textContent = !running ? 'Start the morning' : (s && s.waiting === 'done' ? 'Morning over' : 'Morning running');
+      : w === 'done' ? 'That was the morning. Try the cases below, or replay it from 8:40.' : '';
+    p.classList.toggle('err', !!pageNote);
+    $('#clock').textContent = s ? hm(s.clock) : '9:13';
   }
 
   function stampHtml(lead, s) {
@@ -129,11 +133,11 @@
     const lead = s && id ? s.leads[id] : null;
     if (!lead) {
       el.className = 'house empty-card';
-      const running = s && (s.beat > 0 || s.waiting) || startedLocally;
-      el.innerHTML = `<div class="tab">8:40 AM, before the first call</div><p class="flag">Demo property · Macomb County, MI</p>
+      el.innerHTML = s && !s.beat && !replaying && !s.waiting
+        ? `<div class="tab">8:40 AM, before the first call</div><p class="flag">Demo property · Macomb County, MI</p>
         <h2 class="addr quiet">The phones are quiet.</h2>
-        <p class="hint">At 8:41 a seller in Roseville fills in the form. At 9:12 she calls from her cell, and nobody picks up. Her house opens here, on both desks at once.</p>
-        <button class="btn btn-red btn-big" type="button" data-start ${running ? 'disabled' : ''}>${running ? 'Starting…' : 'Start the morning'}</button>`;
+        <p class="hint">At 8:41 a seller in Roseville fills in the form. At 9:12 she calls from her cell, and nobody picks up. Her house opens here, on both desks at once.</p>`
+        : `<div class="tab">Opening the desk</div><p class="flag">Demo property · Macomb County, MI</p><h2 class="addr quiet">One moment.</h2>`;
       return;
     }
     el.className = 'house';
@@ -153,13 +157,16 @@
     if (ring) status = `<p class="status ring">Ringing on ${esc(NAMES[ring.rep])}'s desk now, ${esc(ring.line)}</p>`;
     else if (missed && missed.owner) status = `<p class="status taken">${esc(NAMES[missed.owner])} has it. Next step: call ${esc(lead.people[0]?.name.split(' ')[0] || 'the seller')} back.</p>`;
     else if (missed) status = '<p class="status ring">On every desk until someone claims it</p>';
+    // The claim sits on the card itself, under the MISSED stamp, where the TAKEN stamp then lands.
+    const claim = missed && !missed.owner ? `<div class="claimbox"><p>Who calls ${esc(lead.people[0]?.name.split(' ')[0] || 'the seller')} back?</p>${REPS.map((r) =>
+      `<button class="btn btn-red" type="button" data-op="claim" data-task="${missed.id}" data-rep="${r}"><span class="mini">${NAMES[r][0]}</span>I've got it<small>as ${NAMES[r]}</small></button>`).join('')}</div>` : '';
     el.innerHTML = `
-      <div class="tab">Lead ${lead.id} · ${esc(NAMES[lead.rep])}'s</div>
+      <div class="tab">${esc(NAMES[lead.rep])}'s lead</div>
       <p class="flag">Demo property · ${esc(lead.city || 'city not given')}, MI</p>
       <h2 class="addr">${esc(lead.street)}</h2>
+      ${stampHtml(lead, s)}${claim}
       <p class="where">${esc([lead.city, lead.county].filter(Boolean).join(', ') || 'Address not given yet')}</p>
       <div class="tagline">${lead.situation ? `<span class="tag">${esc(lead.situation)}</span>` : ''}${lead.people.length > 1 ? `<span class="tag navy">${lead.people.length} people on this house</span>` : ''}${lead.needsCheck ? `<span class="tag warn">${esc(lead.needsCheck)}</span>` : ''}</div>
-      ${stampHtml(lead, s)}
       <dl class="facts">
         <div><dt>First came in</dt><dd>${esc(lead.source)}, ${esc(day(lead.createdAt, s.clock))}</dd></div>
         <div><dt>Latest contact</dt><dd>${esc(lead.lastSource || lead.source)}</dd></div>
@@ -171,10 +178,11 @@
       ${status}`;
   }
 
+  // Twilio's own steps, named as they are: queued, sending, sent (left Twilio), delivered (the phone confirmed).
   function statusWord(m) {
-    if (m.status === 'delivered' || m.status === 'read') return 'Reply delivered';
+    if (m.status === 'delivered' || m.status === 'read') return 'Delivered';
     if (m.status === 'undelivered' || m.status === 'failed') return `Not delivered${m.error_code ? `, error ${m.error_code}` : ''}`;
-    return 'Reply sent';
+    return { queued: 'Queued', sending: 'Sending', sent: 'Sent', accepted: 'Queued', scheduled: 'Scheduled', canceled: 'Canceled' }[m.status] || m.status;
   }
 
   const BELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.5 15.5 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>';
@@ -187,11 +195,14 @@
     let body = '';
     if (t.kind === 'missed_call') body = `<p class="sub">${esc(d.line || '')}${t.voicemailSecs ? `, voicemail ${t.voicemailSecs} s` : ''}${d.why && /offline/.test(d.why) ? `, ${esc(d.why)}` : ''}</p>`;
     if (t.kind === 'sms') body = `<p class="quote">“${esc(d.body)}”</p>`;
-    if (t.kind === 'sms_failed') body = `<p class="quote">“${esc(d.body)}”</p><p class="err">Not delivered${d.errorCode === '30034' ? ': error 30034, the Main line has no approved texting campaign yet, so carriers block it (simulated).' : d.errorCode ? `: error ${esc(d.errorCode)}` : '.'}</p>`;
-    if (t.kind === 'match') body = `<p class="sub">${esc(d.from || '')} is on file for ${d.candidates?.length || 2} sellers: ${esc((d.candidates || []).map((c) => c.name).join(' and '))}. Nobody merged.</p>`;
+    if (t.kind === 'sms_failed') body = `<p class="quote">“${esc(d.body)}”</p><p class="err">Not delivered${d.errorCode === '30034' ? ': error 30034, the Main line has no approved texting campaign yet, so Twilio blocks it (simulated).' : d.errorCode ? `: error ${esc(d.errorCode)}` : '.'}</p>`;
+    const cands = d.candidates || [];
+    if (t.kind === 'match') body = `<p class="sub">${esc(d.from || '')} is on file for ${cands.length} houses: ${esc(cands.map((c) => `${c.name}, ${c.street}`).join(' and '))}. Nobody merged.</p>`;
     const acts = [];
     if (!t.owner) acts.push(`<button class="btn btn-red btn-small" data-op="${t.kind === 'sms' ? 'reply' : 'claim'}" data-task="${t.id}">${t.kind === 'sms' ? 'Reply' : "I've got it"}</button>`);
-    if (mine) {
+    if (mine && t.kind === 'match') {
+      cands.forEach((c) => acts.push(`<button class="btn btn-line btn-small" data-op="link" data-task="${t.id}" data-target="${c.leadId}">File on ${esc(c.street)}</button>`));
+    } else if (mine) {
       if (t.kind === 'missed_call') acts.push(`<button class="btn btn-line btn-small" data-op="callback" data-task="${t.id}">${t.note ? 'Log another callback' : 'Log a callback'}</button>`);
       if (t.kind === 'sms' && !t.reply) acts.push(`<button class="btn btn-red btn-small" data-op="reply" data-task="${t.id}">Reply</button>`);
       acts.push(`<button class="btn btn-line btn-small" data-op="handle" data-task="${t.id}" data-version="${t.version}">Mark handled</button>`);
@@ -259,7 +270,6 @@
       if (s && s.focus !== lastServerFocus) { lastServerFocus = s.focus; userFocus = null; }
       trackQueue();
       renderBeats(s); renderHouse(s); REPS.forEach(renderDesk); renderWire(s);
-      if (s && s.wire.length && !renderWire.opened && innerWidth > 760) { $('#wire-box').open = true; renderWire.opened = true; }
       const sw = document.querySelector('.switch');
       if (sw) sw.querySelectorAll('button').forEach((b) => {
         const other = b.dataset.show !== mobileRep;
@@ -278,10 +288,12 @@
     const b = e.target.closest('button[data-op]');
     if (b) {
       e.stopPropagation();
-      const rep = b.closest('.desk').dataset.rep;
+      const rep = b.dataset.rep || b.closest('.desk')?.dataset.rep;
+      if (!clients[rep]) return;
       b.disabled = true;
-      const r = await clients[rep].act(b.dataset.op, Number(b.dataset.task), { version: Number(b.dataset.version || 0), to: b.dataset.to });
+      const r = await clients[rep].act(b.dataset.op, Number(b.dataset.task), { version: Number(b.dataset.version || 0), to: b.dataset.to, target: b.dataset.target });
       if (!r.ok) notes[rep] = { kind: 'err', text: r.msg || 'That did not go through.', until: Date.now() + 6000 };
+      if (!r.ok && b.closest('.house')) { pageNote = { text: `${NAMES[rep]}: ${r.msg || 'that did not go through.'}`, until: Date.now() + 6000 }; }
       else if (b.dataset.op === 'handle') notes[rep] = { kind: 'flash', text: 'Handled. It left every desk.', until: Date.now() + 3500 };
       b.disabled = false; render();
       return;
@@ -293,12 +305,14 @@
     const row = e.target.closest('[data-lead]');
     if (row && row.dataset.lead) { userFocus = Number(row.dataset.lead); render(); if (innerWidth <= 760) $('#house').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   });
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('#start, [data-start]')) return;
-    const c = primary() || Object.values(clients)[0];
-    if (c.send({ t: 'start' })) { startedLocally = true; render(); }
-  });
-  $('#reset').addEventListener('click', () => { const c = primary() || Object.values(clients)[0]; c.send({ t: 'reset' }); userFocus = null; startedLocally = false; });
+  // Replay and Reset go through whichever desk is still connected; with both cut, the page says so.
+  function control(t) {
+    const c = liveClient();
+    if (!c || !c.send({ t })) { pageNote = { text: 'Both desks are offline. Press Reconnect on one of them first.', until: Date.now() + 6000 }; render(); return; }
+    pageNote = null; userFocus = null; replaying = t === 'replay'; render();
+  }
+  $('#replay').addEventListener('click', () => control('replay'));
+  $('#reset').addEventListener('click', () => control('reset'));
   const nt = $('#newtab');
   if (view) { nt.textContent = 'Back to both desks'; nt.href = `${location.pathname}?s=${sid}`; nt.removeAttribute('target'); }
   else nt.href = `${location.pathname}?s=${sid}&view=luis`;
@@ -307,7 +321,12 @@
     document.querySelector(`.desk[data-rep="${view === 'dana' ? 'luis' : 'dana'}"]`).remove();
     document.querySelector('.switch').remove();
   }
-  setInterval(() => { let gone = false; for (const k in notes) if (notes[k].until < Date.now()) { delete notes[k]; gone = true; } if (gone) render(); }, 1000);
+  setInterval(() => {
+    let gone = false;
+    for (const k in notes) if (notes[k].until < Date.now()) { delete notes[k]; gone = true; }
+    if (pageNote && pageNote.until < Date.now()) { pageNote = null; gone = true; }
+    if (gone) render();
+  }, 1000);
 
   // ---------- section 2 ----------
   const CARD_FILES = { duplicates: 'test/duplicates.test.js', lost: 'test/lost-leads.test.js', missed: 'test/missed-calls.test.js', integrations: 'test/integrations.test.js', slow: 'test/slow-screens.test.js' };
@@ -321,7 +340,7 @@
       if (c) html += `<p class="result${c.passed === c.total ? '' : ' ko'}">${c.passed} of ${c.total} tests pass <small>commit ${esc(proof.short)}</small></p>`;
       if (k === 'slow' && proof) {
         const b = proof.bench;
-        html += `<p class="bench">Next calls <b>${b.queue_p95_ms} ms</b>, inbox <b>${b.inbox_p95_ms} ms</b></p><p class="result"><small>95th percentile over ${b.runs} reads, ${b.leads.toLocaleString('en-US')} fictional leads, ${b.calls.toLocaleString('en-US')} calls. Measured on ${esc(proof.machine)}, same schema as the live desk. The test fails above ${b.budgets.queue} ms and ${b.budgets.inbox} ms, or if either index goes unused.</small></p>`;
+        html += `<p class="bench-label">Database query time, measured locally</p><p class="bench">Next calls <b>${b.queue_p95_ms} ms</b>, inbox <b>${b.inbox_p95_ms} ms</b></p><p class="result"><small>95th percentile over ${b.runs} reads, ${b.leads.toLocaleString('en-US')} fictional leads, ${b.calls.toLocaleString('en-US')} calls. Measured on ${esc(proof.machine)}, same schema as the live desk. The test fails above ${b.budgets.queue} ms and ${b.budgets.inbox} ms, or if either index goes unused.</small></p>`;
       }
       if (c) html += `<p class="result"><small>Defenses removed one at a time and caught: ${c.mutants.filter((m) => m.caught).length} of ${c.mutants.length}</small></p>`;
       html += `<button class="btn btn-line btn-small" type="button" data-lab="${k}">${k === 'slow' ? 'Ask the live database' : 'Replay it live'}</button>`;

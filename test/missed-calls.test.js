@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeDesk, ALL, n, playMorning } from './helpers.js';
 import { missedCalls } from '../src/lab.js';
-import { DENISE } from '../src/sim.js';
+import { DENISE, seed } from '../src/sim.js';
+import { Scene } from '../src/scene.js';
 
 const CA = 'CA' + 'a'.repeat(32);
 const LEG = 'CA' + 'b'.repeat(32);
@@ -135,4 +136,67 @@ test('[missed] the live replay passes', async () => {
   const { desk, run } = makeDesk();
   const r = await missedCalls(desk, run);
   assert.ok(r.pass, JSON.stringify(r.lines, null, 1));
+});
+
+test('[missed] the seller hangs up while the rep\'s phone rings and no dial result comes: the rep\'s phone status still opens the missed call', async () => {
+  const { desk, run } = makeDesk();
+  await ringing(desk, run);
+  await run.send('call-status', leg('initiated', 0), ALL);
+  await run.send('call-status', leg('ringing', 1), ALL);
+  await run.send('call-status', leg('canceled', 2), ALL);
+  await run.send('call-status', { ...base, CallStatus: 'completed', CallDuration: '9' }, ALL);
+  const t = desk.db.all("SELECT * FROM tasks WHERE kind = 'missed_call'");
+  assert.equal(t.length, 1);
+  assert.equal(t[0].state, 'open');
+  assert.equal(t[0].ref_sid, CA);
+  await run.send('dial-action', { ...dial, DialCallStatus: 'canceled' }, ALL);
+  assert.equal(n(desk, "SELECT COUNT(*) AS n FROM tasks WHERE kind = 'missed_call'"), 1);
+});
+
+test('[missed] the rep answers: the rep\'s phone going "completed" opens nothing', async () => {
+  const { desk, run } = makeDesk();
+  await ringing(desk, run);
+  for (const [s, i] of [['initiated', 0], ['ringing', 1], ['in-progress', 2], ['completed', 3]]) await run.send('call-status', leg(s, i), ALL);
+  await run.send('call-status', { ...base, CallStatus: 'completed' }, ALL);
+  assert.equal(n(desk, 'SELECT COUNT(*) AS n FROM tasks'), 0);
+});
+
+test('[missed] the assigned rep is offline at 9:12: voicemail, a missed call, and no ringing or dial result in the webhook log', async () => {
+  const { desk, S } = await playMorning({ online: () => new Set(['luis']) });
+  const t = desk.db.one("SELECT * FROM tasks WHERE kind = 'missed_call' AND ref_sid = ?", S.ca);
+  assert.match(JSON.parse(t.detail).why, /offline/);
+  assert.equal(t.voicemail_secs, 41);
+  assert.equal(n(desk, "SELECT COUNT(*) AS n FROM wire WHERE hook = 'dial-action'"), 0);
+  assert.equal(desk.db.one('SELECT leg_status FROM calls WHERE call_sid = ?', S.ca).leg_status, null);
+});
+
+test('[missed] Luis takes the missed call on Dana\'s lead: it tops Luis\'s next calls and drops to the bottom of Dana\'s, saying who has it', async () => {
+  const { desk, S } = await playMorning({ claimAs: 'luis' });
+  const lead = desk.db.one('SELECT lead_id FROM calls WHERE call_sid = ?', S.ca).lead_id;
+  assert.equal(desk.db.one('SELECT assigned_rep FROM leads WHERE id = ?', lead).assigned_rep, 'dana');
+  const lq = desk.queue('luis');
+  assert.equal(lq[0].leadId, lead);
+  assert.match(lq[0].reason, /^Missed call 9:12/);
+  const dq = desk.queue('dana');
+  const i = dq.findIndex((q) => q.leadId === lead);
+  assert.equal(i, dq.length - 1);
+  assert.match(dq[i].reason, /^Luis has the missed call/);
+});
+
+test('[missed] a visit opens at 9:12 with Denise\'s missed call on every desk, waiting for a claim, then plays on', async () => {
+  const { desk, S } = await playMorning({ prePlay: true, claimAs: 'luis' });
+  const t = desk.db.one("SELECT * FROM tasks WHERE kind = 'missed_call' AND ref_sid = ?", S.ca);
+  assert.equal(t.owner, 'luis');
+  assert.equal(t.voicemail_secs, 41);
+  assert.equal(desk.meta('waiting'), 'done');
+  const { desk: d2, run } = makeDesk();
+  d2.db.tx(() => seed(d2));
+  const scene = new Scene(d2, run, { schedule: () => {}, online: () => new Set() });
+  await scene.prePlay();
+  assert.equal(d2.meta('waiting'), 'claim');
+  const inbox = d2.snapshot().inbox;
+  assert.equal(inbox.length, 1);
+  assert.equal(inbox[0].kind, 'missed_call');
+  assert.equal(inbox[0].seller, 'Denise Wojcik');
+  assert.doesNotMatch(inbox[0].detail.why, /offline/);
 });

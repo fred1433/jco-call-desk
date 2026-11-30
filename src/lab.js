@@ -29,7 +29,13 @@ export async function duplicates(desk, run) {
   const m = desk.db.one("SELECT detail FROM tasks WHERE kind = 'match' AND ref_sid = ?", ca2);
   const n = m ? JSON.parse(m.detail).candidates.length : 0;
   L.push({ ok: n === 2 && /possible matches/.test(v.verdict), text: `A number two sellers share (a family landline) calls: the desk shows "${n} possible matches" and merges nobody.` });
-  L.push({ ok: true, text: `Sellers on file at the end: ${count(desk, 'contacts')} people, ${count(desk, 'houses')} houses. No duplicate.` });
+  const ca3 = newSid('CA');
+  await run.send('voice', callP(ca3, '+13135550148', MAIN), ALL);
+  const early = desk.db.one('SELECT lead_id FROM calls WHERE call_sid = ?', ca3).lead_id;
+  const late = desk.db.tx(() => desk.ingestForm({ name: 'Joan Kowal', phone: '313-555-0148', street: '4410 Ashgrove St', city: 'Dearborn', county: 'Wayne County' }));
+  L.push({ ok: late.leadId === early, text: `Joan calls before anyone knows her, then fills in the form: her address completes the lead her call opened (${late.leadId === early ? 'same lead' : 'a second lead'}).` });
+  const people = count(desk, 'contacts'); const houses = count(desk, 'houses'); const leads = count(desk, 'leads');
+  L.push({ ok: people === 5 && houses === 4 && leads === 4, text: `On file at the end: ${people} people, ${houses} houses, ${leads} leads, one per house. Expected 5, 4 and 4.` });
   return report(L);
 }
 
@@ -76,6 +82,15 @@ export async function missedCalls(desk, run) {
   const b = desk.db.tx(() => desk.claim(t.id, 'dana'));
   const owner = desk.task(t.id).owner;
   L.push({ ok: a.ok !== b.ok && owner === 'luis' && b.msg === 'Taken by Luis', text: `Luis and Dana press "I've got it" at the same moment: Luis gets it, Dana sees "${b.msg}".` });
+  const top = desk.queue('luis')[0];
+  L.push({ ok: top && top.leadId === f.leadId, text: `The call moves to the top of Luis's next calls: "${top ? top.reason : 'nothing'}".` });
+  desk.db.tx(() => desk.ingestForm({ name: 'Mina Doss', phone: '248-555-0136', street: '19 Pellston Ct', city: 'Troy', county: 'Oakland County' }));
+  const ca2 = newSid('CA'); const leg2 = newSid('CA');
+  await run.send('voice', callP(ca2, '+12485550136'), ALL);
+  for (const [s, i] of [['initiated', 0], ['ringing', 1], ['canceled', 2]]) await run.send('call-status', { AccountSid: ACCOUNT, CallSid: leg2, ParentCallSid: ca2, CallStatus: s, SequenceNumber: String(i) }, ALL);
+  await run.send('call-status', { ...callP(ca2, '+12485550136', ADS, 'completed'), CallDuration: '7' }, ALL);
+  const m2 = desk.db.one("SELECT state FROM tasks WHERE kind = 'missed_call' AND ref_sid = ?", ca2);
+  L.push({ ok: m2?.state === 'open', text: `Mina hangs up while the rep's phone still rings, and no dial result comes: the rep's phone status opens the missed call ${m2 ? 'anyway' : '(it did not)'}.` });
   return report(L);
 }
 
@@ -114,7 +129,7 @@ export async function integrations(desk, run) {
 export function slowScreens(desk) {
   const L = [];
   const plan = (sql, ...a) => desk.db.all(`EXPLAIN QUERY PLAN ${sql}`, ...a).map((r) => r.detail).join(' / ');
-  const q = plan(QUEUE_SQL, 'dana', BASE, BASE, 8).split(' / ');
+  const q = plan(QUEUE_SQL, 'dana', BASE, 8).split(' / ');
   const i = plan(INBOX_SQL, 50).split(' / ');
   const qi = q.find((d) => /idx_leads_rep_active/.test(d));
   const ii = i.find((d) => /idx_tasks_open/.test(d));

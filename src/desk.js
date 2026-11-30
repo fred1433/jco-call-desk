@@ -7,26 +7,42 @@ import { toE164, addressKey, fmtPhone, sameName } from './norm.js';
 export const LINES = { '+15865550100': 'Main line', '+15865550101': 'Google Ads line' };
 export const REPS = ['dana', 'luis'];
 export const REP_NAMES = { dana: 'Dana', luis: 'Luis' };
-// 8:00 AM Eastern on a fictional Tuesday. All demo times are simulated, counted from here.
+// 8:00 AM in Detroit on a fictional Tuesday. All demo times are simulated, counted from here.
 export const BASE = Date.UTC(2026, 11, 1, 13, 0);
 
 // Call progress. Terminal states absorb: nothing moves a call back out of them.
 const CALL_RANK = { queued: 0, initiated: 1, ringing: 2, 'in-progress': 3, completed: 4, busy: 4, 'no-answer': 4, failed: 4, canceled: 4 };
 // SMS status has no sequence number, so the status itself is ranked (Twilio: callbacks may arrive out of order).
-export const SMS_RANK = { accepted: 0, scheduled: 0, queued: 1, sending: 2, sent: 3, delivered: 5, undelivered: 5, failed: 5, received: 5, read: 6 };
-const NOBODY_ANSWERED = new Set(['no-answer', 'busy', 'failed']);
+export const SMS_RANK = { accepted: 0, scheduled: 0, queued: 1, sending: 2, sent: 3, delivered: 5, undelivered: 5, failed: 5, canceled: 5, received: 5, read: 6 };
+const NOBODY_ANSWERED = new Set(['no-answer', 'busy', 'failed', 'canceled']);
 
-// Open work is a few dozen rows (partial index), so it is grouped once, then joined to the rep's live leads.
-export const QUEUE_SQL = `WITH open AS (
-  SELECT lead_id, MIN(opened_at) AS open_since, kind AS open_kind FROM tasks WHERE state = 'open' AND lead_id IS NOT NULL GROUP BY lead_id)
-SELECT l.id, l.source, l.last_source, l.attempts, l.callback_due, l.created_at, l.last_touch, l.assigned_rep,
-  h.street, h.city, o.open_since, o.open_kind
-FROM leads l JOIN houses h ON h.id = l.house_id LEFT JOIN open o ON o.lead_id = l.id
-WHERE l.assigned_rep = ? AND l.status = 'active'
-ORDER BY
-  CASE WHEN l.callback_due IS NOT NULL AND l.callback_due <= ? THEN 0 WHEN o.open_since IS NOT NULL THEN 1 WHEN l.attempts = 0 THEN 2 ELSE 3 END,
-  CASE WHEN l.callback_due IS NOT NULL AND l.callback_due <= ? THEN l.callback_due WHEN o.open_since IS NOT NULL THEN o.open_since
-       WHEN l.attempts = 0 THEN -l.created_at ELSE l.attempts * 10000000000000 + l.last_touch END
+// Next calls for one rep. Open work is a few dozen rows (partial index), so it is grouped once, then joined to the
+// rep's live leads. Work another rep has claimed moves to that rep's list; the lead's own rep sees who has it, last.
+// (min() picking the row's other columns is SQLite's rule; on Postgres those two CTEs become DISTINCT ON.)
+export const QUEUE_SQL = `WITH me AS (SELECT ? AS rep, ? AS now),
+work AS (
+  SELECT t.lead_id, MIN(t.opened_at) AS open_since, t.kind AS open_kind, MAX(t.owner = me.rep) AS mine
+  FROM tasks t, me WHERE t.state = 'open' AND t.lead_id IS NOT NULL AND (t.owner IS NULL OR t.owner = me.rep) GROUP BY t.lead_id),
+held AS (
+  SELECT t.lead_id, MIN(t.opened_at) AS held_since, t.kind AS held_kind, t.owner AS holder
+  FROM tasks t, me WHERE t.state = 'open' AND t.lead_id IS NOT NULL AND t.owner <> me.rep GROUP BY t.lead_id),
+rows AS (
+  SELECT l.id, l.source, l.last_source, l.attempts, l.callback_due, l.created_at, l.last_touch, l.assigned_rep,
+    h.street, h.city, w.open_since, w.open_kind, hd.holder, hd.held_kind, hd.held_since, me.now
+  FROM me JOIN leads l ON l.assigned_rep = me.rep AND l.status = 'active' JOIN houses h ON h.id = l.house_id
+    LEFT JOIN work w ON w.lead_id = l.id LEFT JOIN held hd ON hd.lead_id = l.id
+  UNION ALL
+  SELECT l.id, l.source, l.last_source, l.attempts, l.callback_due, l.created_at, l.last_touch, l.assigned_rep,
+    h.street, h.city, w.open_since, w.open_kind, NULL, NULL, NULL, me.now
+  FROM me JOIN work w ON w.mine = 1 JOIN leads l ON l.id = w.lead_id AND l.assigned_rep <> me.rep AND l.status = 'active'
+    JOIN houses h ON h.id = l.house_id),
+ranked AS (
+  SELECT *, CASE WHEN callback_due IS NOT NULL AND callback_due <= now THEN 0 WHEN open_since IS NOT NULL THEN 1
+    WHEN holder IS NOT NULL THEN 4 WHEN attempts = 0 THEN 2 ELSE 3 END AS tier FROM rows)
+SELECT * FROM ranked
+ORDER BY tier,
+  CASE tier WHEN 0 THEN callback_due WHEN 1 THEN open_since WHEN 2 THEN -created_at WHEN 3 THEN attempts ELSE held_since END,
+  CASE WHEN tier = 3 THEN last_touch ELSE 0 END
 LIMIT ?`;
 
 export const INBOX_SQL = `SELECT t.id, t.kind, t.ref_sid, t.lead_id, t.owner, t.version, t.opened_at, t.claimed_at, t.detail,
@@ -34,7 +50,9 @@ export const INBOX_SQL = `SELECT t.id, t.kind, t.ref_sid, t.lead_id, t.owner, t.
 FROM tasks t WHERE t.state = 'open' ORDER BY t.opened_at LIMIT ?`;
 
 const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
-export const hm = (t) => { const d = new Date(t - 5 * 3600e3); const h = d.getUTCHours(); return `${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+// Clock time in Detroit, daylight saving included.
+const DETROIT = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', hour: 'numeric', minute: '2-digit', hour12: true });
+export const hm = (t) => { const p = Object.fromEntries(DETROIT.formatToParts(new Date(t)).map((x) => [x.type, x.value])); return `${p.hour}:${p.minute}`; };
 const tries = (n) => (n === 1 ? '1 attempt' : `${n} attempts`);
 const short = (sid) => (sid ? sid.slice(0, 2) + '…' + sid.slice(-4) : '');
 
@@ -94,19 +112,26 @@ export class Desk {
     return { contactId: cid, leadId: this.newLead(h.id, line, e164 ? null : `Number not readable: ${raw}`) };
   }
   // Number -> one lead, a new lead, or an honest "several possible matches".
+  // One house for this number: that lead. Several houses (a shared landline, or one seller with two houses): nobody
+  // is picked, the inbox lists them and a person files it.
   identify(raw, line, label) {
     const e164 = toE164(raw);
     const cs = e164 ? this.contactsByPhone(e164) : [];
-    if (cs.length === 1) {
-      const ls = this.leadsOfContact(cs[0].id);
-      if (ls[0]) return { leadId: ls[0].id, contactId: cs[0].id, matched: 'one', e164 };
-    }
-    if (cs.length > 1) {
-      const leadIds = [...new Set(cs.flatMap((c) => this.leadsOfContact(c.id).map((l) => l.id)))];
-      if (leadIds.length === 1) return { leadId: leadIds[0], contactId: null, matched: 'one house', e164 };
-      return { leadId: null, contactId: null, matched: 'ambiguous', e164, candidates: cs.map((c) => ({ id: c.id, name: c.name })) };
-    }
+    const options = cs.flatMap((c) => this.db.all(`SELECT l.id AS leadId, h.street FROM contact_houses ch JOIN leads l ON l.house_id = ch.house_id
+      JOIN houses h ON h.id = l.house_id WHERE ch.contact_id = ? ORDER BY l.id`, c.id).map((o) => ({ ...o, id: c.id, name: c.name })));
+    const leadIds = [...new Set(options.map((o) => o.leadId))];
+    if (leadIds.length === 1) return { leadId: leadIds[0], contactId: cs.length === 1 ? cs[0].id : null, matched: cs.length === 1 ? 'one' : 'one house', e164 };
+    if (leadIds.length > 1) return { leadId: null, contactId: null, matched: 'ambiguous', e164, candidates: options };
     return { ...this.leadForUnknown(e164, raw, line, label), matched: 'new', e164 };
+  }
+  // Who on this house uses this number (for the inbox line), else the first person on the house.
+  nameFor(e164, leadId) {
+    if (!leadId) return null;
+    const r = (e164 && this.db.one(`SELECT c.name FROM phones p JOIN contacts c ON c.id = p.contact_id JOIN contact_houses ch ON ch.contact_id = c.id
+      JOIN leads l ON l.house_id = ch.house_id WHERE p.e164 = ? AND l.id = ? ORDER BY c.id LIMIT 1`, e164, leadId))
+      || this.db.one(`SELECT c.name FROM contact_houses ch JOIN contacts c ON c.id = ch.contact_id JOIN leads l ON l.house_id = ch.house_id
+      WHERE l.id = ? ORDER BY c.id LIMIT 1`, leadId);
+    return r?.name || null;
   }
 
   // ---------- the website form ----------
@@ -128,6 +153,18 @@ export class Desk {
 
     let house = key ? this.db.one('SELECT * FROM houses WHERE addr_key = ?', key) : null;
     let houseHow = house ? 'same house, address typed differently' : 'new house';
+    // A seller who called or texted before the form already has a house waiting for its address: the form completes
+    // that house, or, if the address is already on file, files the earlier call on it. Never a second lead.
+    const waiting = key ? this.db.one(`SELECT h.id AS house_id, l.id AS lead_id FROM contact_houses ch JOIN houses h ON h.id = ch.house_id
+      JOIN leads l ON l.house_id = h.id WHERE ch.contact_id = ? AND h.addr_key IS NULL ORDER BY l.last_touch DESC LIMIT 1`, contactId) : null;
+    if (waiting && !house) {
+      house = this.db.one('UPDATE houses SET addr_key = ?, street = ?, city = ?, county = ?, situation = ? WHERE id = ? RETURNING *',
+        key, street, city || null, county || null, situation || null, waiting.house_id);
+      houseHow = 'address added to the lead the first call or text opened';
+    } else if (waiting && house) {
+      this.fold(waiting, house.id);
+      houseHow = 'earlier call or text filed on the house already on file';
+    }
     if (!house && !key) {
       const ex = this.leadsOfContact(contactId)[0];
       if (ex) { house = this.db.one('SELECT * FROM houses WHERE id = ?', ex.house_id); houseHow = 'no address given, kept on the seller\'s house'; }
@@ -147,6 +184,19 @@ export class Desk {
     this.log('form', `Website form: ${name || 'no name'}, phone typed "${phone || ''}"`, 'n/a',
       `${e164 ? 'Stored as ' + e164 : 'Number unreadable, lead kept and flagged'}; ${how}; ${houseHow}`, 'ok');
     return { leadId: lead.id, contactId, houseId: house.id, how, houseHow, people, e164 };
+  }
+
+  // Moves everything of a lead still waiting for its address onto the lead of the house it turned out to be.
+  fold(waiting, houseId) {
+    const target = this.db.one('SELECT id FROM leads WHERE house_id = ?', houseId).id;
+    for (const t of ['calls', 'messages', 'tasks']) this.db.run(`UPDATE ${t} SET lead_id = ? WHERE lead_id = ?`, target, waiting.lead_id);
+    this.db.run('UPDATE leads SET last_touch = MAX(last_touch, (SELECT last_touch FROM leads WHERE id = ?)) WHERE id = ?', waiting.lead_id, target);
+    this.db.run('INSERT OR IGNORE INTO contact_houses (contact_id, house_id) SELECT contact_id, ? FROM contact_houses WHERE house_id = ?', houseId, waiting.house_id);
+    this.db.run('DELETE FROM contact_houses WHERE house_id = ?', waiting.house_id);
+    this.db.run('DELETE FROM leads WHERE id = ?', waiting.lead_id);
+    this.db.run('DELETE FROM houses WHERE id = ?', waiting.house_id);
+    if (Number(this.meta('focus')) === waiting.lead_id) this.setMeta('focus', target);
+    this.emit('lead.merged', { from: waiting.lead_id, leadId: target });
   }
 
   // ---------- Twilio webhooks ----------
@@ -172,7 +222,7 @@ export class Desk {
     this.db.run(`INSERT INTO calls (call_sid, lead_id, from_e164, to_e164, line, direction, status, created_at)
       VALUES (?, ?, ?, ?, ?, 'inbound', ?, ?)`, p.CallSid, id.leadId, id.e164 || p.From, p.To, line, p.CallStatus || 'ringing', this.now());
     if (!id.leadId) {
-      this.openTask('match', p.CallSid, null, { candidates: id.candidates, from: id.e164, line, why: 'Number shared by several sellers' });
+      this.openTask('match', p.CallSid, null, { candidates: id.candidates, from: id.e164, line, why: 'Number on file for several houses' });
       return { twiml: VOICEMAIL_TWIML, verdict: `${id.candidates.length} possible matches: nobody merged, sent to voicemail`, tone: 'warn' };
     }
     this.db.run('UPDATE leads SET last_source = ?, last_touch = ? WHERE id = ?', line, this.now(), id.leadId);
@@ -180,13 +230,14 @@ export class Desk {
     this.focus(id.leadId);
     this.emit('call.incoming', { callSid: p.CallSid, leadId: id.leadId, line, matched: id.matched, rep });
     if (!online.has(rep)) {
-      this.openTask('missed_call', p.CallSid, id.leadId, { line, why: `${REP_NAMES[rep]} was offline` });
+      this.openTask('missed_call', p.CallSid, id.leadId, { line, from: id.e164 || p.From, why: `${REP_NAMES[rep]} was offline` });
       return { twiml: VOICEMAIL_TWIML, verdict: `${REP_NAMES[rep]} offline: straight to voicemail, missed call opened`, tone: 'bad' };
     }
     return { twiml: dialTwiml(rep), verdict: `Screen pop on ${REP_NAMES[rep]}'s desk (${id.matched === 'new' ? 'new caller' : 'known seller'}, ${line}); ringing ${REP_NAMES[rep]}` };
   }
 
-  // The only place a "missed call" is born: the <Dial> action says nobody was bridged.
+  // A missed call is born from whichever says first that nobody was bridged: the <Dial> action, or the rep's own
+  // phone (the <Client> status callback) ending unanswered, which still arrives when the seller hangs up first.
   dialAction(p) {
     const call = this.db.one('SELECT * FROM calls WHERE call_sid = ?', p.CallSid);
     if (!call) return { twiml: VOICEMAIL_TWIML, verdict: 'Unknown call, sent to voicemail', tone: 'warn' };
@@ -194,7 +245,7 @@ export class Desk {
       p.DialCallSid || null, p.DialCallStatus, p.DialBridged == null ? null : p.DialBridged === 'true', p.CallSid);
     const missed = p.DialBridged === 'false' || NOBODY_ANSWERED.has(p.DialCallStatus);
     if (!missed) return { twiml: '<Response/>', verdict: 'Answered by the rep' };
-    const opened = this.openTask('missed_call', p.CallSid, call.lead_id, { line: call.line, why: `Rep did not answer (${p.DialCallStatus})` });
+    const opened = this.openTask('missed_call', p.CallSid, call.lead_id, { line: call.line, from: call.from_e164, why: `Rep did not answer (${p.DialCallStatus})` });
     return { twiml: VOICEMAIL_TWIML, verdict: opened ? 'Nobody answered: missed call opened on every desk' : 'Missed call already open', tone: 'bad' };
   }
 
@@ -220,6 +271,10 @@ export class Desk {
     if (leg === 'parent') this.db.run('UPDATE calls SET status = ?, status_seq = ? WHERE call_sid = ?', p.CallStatus, seq ?? curSeq, call.call_sid);
     else this.db.run('UPDATE calls SET leg_status = ?, leg_seq = ? WHERE call_sid = ?', p.CallStatus, seq ?? curSeq, call.call_sid);
     this.emit('call.status', { callSid: call.call_sid, leg, status: p.CallStatus, leadId: call.lead_id });
+    if (leg === 'rep' && NOBODY_ANSWERED.has(p.CallStatus) && call.lead_id && call.bridged !== 1) {
+      const opened = this.openTask('missed_call', call.call_sid, call.lead_id, { line: call.line, from: call.from_e164, why: `Rep did not answer (${p.CallStatus})` });
+      return { twiml: '', verdict: `${who} now "${p.CallStatus}": ${opened ? 'nobody answered, missed call opened on every desk' : 'missed call already open'}`, tone: opened ? 'bad' : 'muted' };
+    }
     return { twiml: '', verdict: `${who} now "${p.CallStatus}"${leg === 'parent' && terminal(p.CallStatus) ? ': the missed call stays open' : ''}` };
   }
 
@@ -232,7 +287,9 @@ export class Desk {
   recordAction(p) {
     const recSid = String(p.RecordingUrl || '').split('/').pop() || null;
     const added = recSid && this.attachVoicemail(p.CallSid, recSid, p.RecordingDuration);
-    return { twiml: '<Response><Hangup/></Response>', verdict: added ? `Voicemail (${p.RecordingDuration} s) attached to the missed call, which stays open` : 'Voicemail already attached' , tone: added ? 'ok' : 'muted' };
+    const verdict = !recSid ? 'No voicemail left: the missed call stays open'
+      : added ? `Voicemail (${p.RecordingDuration} s) attached to the missed call, which stays open` : 'Voicemail already attached';
+    return { twiml: '<Response><Hangup/></Response>', verdict, tone: added ? 'ok' : 'muted' };
   }
   recording(p) {
     if (p.RecordingStatus !== 'completed') return { twiml: '', verdict: `Recording ${p.RecordingStatus}` };
@@ -246,16 +303,18 @@ export class Desk {
     this.db.run(`INSERT INTO messages (message_sid, lead_id, direction, from_e164, to_e164, body, status, status_rank, created_at)
       VALUES (?, ?, 'inbound', ?, ?, ?, 'received', 5, ?)`, p.MessageSid, id.leadId, id.e164 || p.From, p.To, p.Body || '', this.now());
     if (!id.leadId) {
-      this.openTask('match', p.MessageSid, null, { candidates: id.candidates, from: id.e164, line, why: 'Number shared by several sellers', body: p.Body });
+      this.openTask('match', p.MessageSid, null, { candidates: id.candidates, from: id.e164, line, why: 'Number on file for several houses', body: p.Body });
       return { twiml: '<Response/>', verdict: `${id.candidates.length} possible matches: text kept, nobody merged`, tone: 'warn' };
     }
     this.db.run('UPDATE leads SET last_source = ?, last_touch = ? WHERE id = ?', line, this.now(), id.leadId);
-    // A new text on a thread already waiting bumps its version: a rep closing an older view of it is refused.
-    const t = this.db.one("SELECT id FROM tasks WHERE kind = 'sms' AND lead_id = ? AND state = 'open'", id.leadId);
+    // One thread per sender on a house (two heirs text separately). A new text on a thread already waiting bumps its
+    // version, so a rep closing an older view of it is refused, and reopens the reply: the new text has none yet.
+    const from = id.e164 || p.From;
+    const t = this.db.one("SELECT id FROM tasks WHERE kind = 'sms' AND lead_id = ? AND state = 'open' AND json_extract(detail, '$.from') = ?", id.leadId, from);
     if (t) {
-      this.db.run('UPDATE tasks SET version = version + 1, detail = ? WHERE id = ?', JSON.stringify({ body: p.Body, line }), t.id);
+      this.db.run('UPDATE tasks SET version = version + 1, reply_sid = NULL, detail = ? WHERE id = ?', JSON.stringify({ body: p.Body, line, from }), t.id);
       this.emit('task.updated', { taskId: t.id, leadId: id.leadId });
-    } else this.openTask('sms', p.MessageSid, id.leadId, { body: p.Body, line });
+    } else this.openTask('sms', p.MessageSid, id.leadId, { body: p.Body, line, from });
     this.focus(id.leadId);
     return { twiml: '<Response/>', verdict: 'Text to answer, on every desk', tone: 'bad' };
   }
@@ -299,7 +358,9 @@ export class Desk {
     if (!c.ok) return c;
     const t = this.task(taskId);
     if (t.reply_sid) return { ok: false, msg: 'Already replied' };
-    const inbound = this.db.one("SELECT from_e164, to_e164 FROM messages WHERE lead_id = ? AND direction = 'inbound' ORDER BY created_at DESC LIMIT 1", t.lead_id);
+    const from = JSON.parse(t.detail || '{}').from ?? null;
+    const inbound = this.db.one(`SELECT from_e164, to_e164 FROM messages WHERE lead_id = ? AND direction = 'inbound' AND (? IS NULL OR from_e164 = ?)
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`, t.lead_id, from, from);
     if (!inbound) return { ok: false, msg: 'Nothing to reply to' };
     this.db.run(`INSERT INTO messages (message_sid, lead_id, direction, from_e164, to_e164, body, status, status_rank, created_at)
       VALUES (?, ?, 'outbound', ?, ?, ?, 'queued', 1, ?)`, sid, t.lead_id, inbound.to_e164, inbound.from_e164, body, this.now());
@@ -333,8 +394,27 @@ export class Desk {
     return { ok: true };
   }
 
+  // A caller to match closes only by being filed on one of the houses it could be.
+  link(taskId, rep, leadId) {
+    const t = this.task(taskId);
+    if (!t || t.kind !== 'match' || t.state !== 'open') return { ok: false, msg: 'Nothing to match' };
+    if (t.owner !== rep) return { ok: false, msg: t.owner ? `Taken by ${REP_NAMES[t.owner]}` : 'Claim it first' };
+    const d = JSON.parse(t.detail || '{}');
+    if (!(d.candidates || []).some((c) => c.leadId === leadId)) return { ok: false, msg: 'Not one of the possible houses' };
+    for (const tb of ['calls', 'messages']) this.db.run(`UPDATE ${tb} SET lead_id = ? WHERE ${tb === 'calls' ? 'call_sid' : 'message_sid'} = ? AND lead_id IS NULL`, leadId, t.ref_sid);
+    this.db.run('UPDATE leads SET last_touch = ? WHERE id = ?', this.now(), leadId);
+    const street = this.db.one('SELECT h.street FROM leads l JOIN houses h ON h.id = l.house_id WHERE l.id = ?', leadId)?.street;
+    this.db.run("UPDATE tasks SET state = 'handled', handled_by = ?, handled_at = ?, lead_id = ?, note = ? WHERE id = ?",
+      rep, this.now(), leadId, `Filed on ${street} by ${REP_NAMES[rep]}`, taskId);
+    this.emit('task.handled', { taskId, rep, leadId });
+    this.focus(leadId);
+    return { ok: true };
+  }
+
   // Closes only what the rep actually saw: if a new text arrived since (version moved), the close is refused.
   handle(taskId, rep, version) {
+    const m = this.task(taskId);
+    if (m && m.kind === 'match' && m.state === 'open') return { ok: false, msg: 'Pick the house first: it stays in the inbox until it is filed.' };
     const r = this.db.all(`UPDATE tasks SET state = 'handled', handled_by = ?, handled_at = ? WHERE id = ? AND state = 'open' AND owner = ? AND version = ? RETURNING lead_id`,
       rep, this.now(), taskId, rep, version);
     if (r[0]) { this.emit('task.handled', { taskId, rep, leadId: r[0].lead_id }); return { ok: true }; }
@@ -348,7 +428,7 @@ export class Desk {
   // ---------- the two screens ----------
   queue(rep, limit = 8) {
     const now = this.now();
-    return this.db.all(QUEUE_SQL, rep, now, now, limit).map((r) => ({ leadId: r.id, street: r.street, city: r.city, reason: reason(r, now), tier: tier(r, now) }));
+    return this.db.all(QUEUE_SQL, rep, now, limit).map((r) => ({ leadId: r.id, street: r.street, city: r.city, reason: reason(r, now, rep), tier: r.tier }));
   }
   inbox(limit = 50) { return this.db.all(INBOX_SQL, limit); }
 
@@ -370,10 +450,10 @@ export class Desk {
     const rows = this.inbox();
     const inbox = rows.map((t) => {
       const card = t.lead_id ? this.db.one('SELECT h.street, h.city, l.assigned_rep FROM leads l JOIN houses h ON h.id = l.house_id WHERE l.id = ?', t.lead_id) : null;
-      const who = t.lead_id ? this.db.one(`SELECT c.name FROM contact_houses ch JOIN contacts c ON c.id = ch.contact_id JOIN leads l ON l.house_id = ch.house_id
-        WHERE l.id = ? ORDER BY c.id LIMIT 1`, t.lead_id) : null;
+      const detail = JSON.parse(t.detail || '{}');
+      const who = { name: this.nameFor(detail.from, t.lead_id) };
       const reply = t.reply_sid ? this.db.one('SELECT status, error_code FROM messages WHERE message_sid = ?', t.reply_sid) : null;
-      return { id: t.id, kind: t.kind, leadId: t.lead_id, owner: t.owner, version: t.version, openedAt: t.opened_at, detail: JSON.parse(t.detail || '{}'),
+      return { id: t.id, kind: t.kind, leadId: t.lead_id, owner: t.owner, version: t.version, openedAt: t.opened_at, detail,
         voicemailSecs: t.voicemail_secs, reply, note: t.note, seller: who?.name || null, street: card?.street || null, city: card?.city || null, rep: card?.assigned_rep || null };
     });
     const queues = Object.fromEntries(REPS.map((r) => [r, this.queue(r)]));
@@ -387,26 +467,23 @@ export class Desk {
       inbox, queues, ringing, leads, wire };
   }
 
-  // Lost-lead invariant: every call, text and form is tied to a lead, or waits in the inbox for a person to match it.
+  // Lost-lead invariant: every call, text and form is tied to a lead, or waits in the inbox, still open, for a person to file it.
   orphans() {
     return this.db.one(`SELECT
-      (SELECT COUNT(*) FROM calls c WHERE c.lead_id IS NULL AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.ref_sid = c.call_sid AND t.kind = 'match')) +
-      (SELECT COUNT(*) FROM messages m WHERE m.lead_id IS NULL AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.ref_sid = m.message_sid AND t.kind = 'match')) +
+      (SELECT COUNT(*) FROM calls c WHERE c.lead_id IS NULL AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.ref_sid = c.call_sid AND t.kind = 'match' AND t.state = 'open')) +
+      (SELECT COUNT(*) FROM messages m WHERE m.lead_id IS NULL AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.ref_sid = m.message_sid AND t.kind = 'match' AND t.state = 'open')) +
       (SELECT COUNT(*) FROM houses h WHERE NOT EXISTS (SELECT 1 FROM leads l WHERE l.house_id = h.id)) +
       (SELECT COUNT(*) FROM contacts c WHERE NOT EXISTS (SELECT 1 FROM contact_houses ch WHERE ch.contact_id = c.id)) AS n`).n;
   }
 }
 
-function tier(r, now) {
-  if (r.callback_due != null && r.callback_due <= now) return 0;
-  if (r.open_since != null) return 1;
-  return r.attempts === 0 ? 2 : 3;
-}
 const KIND_LABEL = { sms: 'Text to answer', sms_failed: 'Text not delivered', match: 'Caller to match', missed_call: 'Missed call' };
-export function reason(r, now) {
+export function reason(r, now, rep) {
   const src = r.last_source || r.source;
+  const whose = rep && r.assigned_rep !== rep ? `, ${REP_NAMES[r.assigned_rep] || r.assigned_rep}'s lead` : '';
   if (r.callback_due != null && r.callback_due <= now) return `Promised callback ${hm(r.callback_due)}`;
-  if (r.open_since != null) return `${KIND_LABEL[r.open_kind] || 'Open'} ${hm(r.open_since)}, ${src}, ${tries(r.attempts)}`;
+  if (r.open_since != null) return `${KIND_LABEL[r.open_kind] || 'Open'} ${hm(r.open_since)}, ${src}, ${tries(r.attempts)}${whose}`;
+  if (r.holder != null) return `${REP_NAMES[r.holder] || r.holder} has the ${(KIND_LABEL[r.held_kind] || 'open item').toLowerCase()} ${hm(r.held_since)}`;
   const later = r.callback_due != null ? `, callback promised for ${hm(r.callback_due)}` : '';
   if (r.attempts === 0) return `New lead, ${src}${later}`;
   return `${src}, ${tries(r.attempts)}${later}`;
