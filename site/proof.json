@@ -1,15 +1,15 @@
 {
- "sha": "5ca4a7e729aedf0c2e35085b597043e68d2803f2",
- "short": "5ca4a7e",
+ "sha": "83c06d67a46dd738fab48ec31926036fc7c7abb3",
+ "short": "83c06d6",
  "date": "2026-11-30",
  "machine": "Apple M1 Max, Node v26.8.2, node:sqlite",
  "tests": {
-  "passed": 27,
-  "total": 27
+  "passed": 40,
+  "total": 40
  },
  "mutants": {
-  "caught": 20,
-  "total": 20
+  "caught": 28,
+  "total": 28
  },
  "bench": {
   "leads": 50000,
@@ -17,19 +17,38 @@
   "tasks": 44448,
   "open": 60,
   "runs": 400,
-  "queue_p95_ms": 2.934,
-  "inbox_p95_ms": 0.447,
+  "queue_p95_ms": 0.948,
+  "inbox_p95_ms": 0.23,
   "budgets": {
    "queue": 30,
    "inbox": 10
   },
   "queue_plan": [
-   "MATERIALIZE open",
-   "SEARCH tasks USING INDEX idx_tasks_lead_open (lead_id>?)",
+   "CO-ROUTINE rows",
+   "COMPOUND QUERY",
+   "LEFT-MOST SUBQUERY",
+   "MATERIALIZE me",
+   "SCAN CONSTANT ROW",
+   "MATERIALIZE work",
+   "SEARCH t USING INDEX idx_tasks_lead_open (lead_id>?)",
+   "SCAN me",
+   "MATERIALIZE held",
+   "SEARCH t USING INDEX idx_tasks_lead_open (lead_id>?)",
+   "SCAN me",
+   "SCAN me",
    "SEARCH l USING INDEX idx_leads_rep_active (assigned_rep=?)",
    "SEARCH h USING INTEGER PRIMARY KEY (rowid=?)",
-   "BLOOM FILTER ON o (lead_id=?)",
-   "SEARCH o USING AUTOMATIC COVERING INDEX (lead_id=?) LEFT-JOIN",
+   "BLOOM FILTER ON w (lead_id=?)",
+   "SEARCH w USING AUTOMATIC COVERING INDEX (lead_id=?) LEFT-JOIN",
+   "BLOOM FILTER ON hd (lead_id=?)",
+   "SEARCH hd USING AUTOMATIC COVERING INDEX (lead_id=?) LEFT-JOIN",
+   "UNION ALL",
+   "SCAN me",
+   "BLOOM FILTER ON w (mine=?)",
+   "SEARCH w USING AUTOMATIC PARTIAL COVERING INDEX (mine=?)",
+   "SEARCH l USING INTEGER PRIMARY KEY (rowid=?)",
+   "SEARCH h USING INTEGER PRIMARY KEY (rowid=?)",
+   "SCAN rows",
    "USE TEMP B-TREE FOR ORDER BY"
   ],
   "inbox_plan": [
@@ -38,8 +57,8 @@
  },
  "cards": {
   "duplicates": {
-   "passed": 5,
-   "total": 5,
+   "passed": 8,
+   "total": 8,
    "files": [
     "test/duplicates.test.js"
    ],
@@ -63,6 +82,18 @@
     {
      "name": "the live replay passes",
      "ok": true
+    },
+    {
+     "name": "an unknown caller, then the form from the same number: the address completes the same lead, never a second one",
+     "ok": true
+    },
+    {
+     "name": "a text before the form, and an heir who calls before giving the address of a house already on file: one lead per house",
+     "ok": true
+    },
+    {
+     "name": "one seller with two houses calls: both houses are shown, none is picked in silence",
+     "ok": true
     }
    ],
    "mutants": [
@@ -77,12 +108,20 @@
     {
      "name": "A shared number is merged into the first person",
      "caught": true
+    },
+    {
+     "name": "A form after an unknown call opens a second lead",
+     "caught": true
+    },
+    {
+     "name": "A seller with two houses is filed on the latest one",
+     "caught": true
     }
    ]
   },
   "integrations": {
-   "passed": 7,
-   "total": 7,
+   "passed": 9,
+   "total": 9,
    "files": [
     "test/integrations.test.js"
    ],
@@ -114,6 +153,14 @@
     {
      "name": "the live replay passes",
      "ok": true
+    },
+    {
+     "name": "times read in Detroit time, winter and summer alike",
+     "ok": true
+    },
+    {
+     "name": "a caller who hangs up without a message: the log says so, and the missed call stays open",
+     "ok": true
     }
    ],
    "mutants": [
@@ -144,8 +191,8 @@
    ]
   },
   "lost": {
-   "passed": 4,
-   "total": 4,
+   "passed": 7,
+   "total": 7,
    "files": [
     "test/lost-leads.test.js"
    ],
@@ -165,6 +212,18 @@
     {
      "name": "the live replay passes",
      "ok": true
+    },
+    {
+     "name": "a new text after the reply reopens the thread: it can be answered again",
+     "ok": true
+    },
+    {
+     "name": "two heirs text about the same house: two threads, each under its sender, each reply to its own number",
+     "ok": true
+    },
+    {
+     "name": "a caller to match cannot be closed unmatched; filing it on a house ties the call; a match closed anyway counts as lost",
+     "ok": true
     }
    ],
    "mutants": [
@@ -179,12 +238,28 @@
     {
      "name": "\"delivered\" closes the text task",
      "caught": true
+    },
+    {
+     "name": "A caller to match can be closed unmatched",
+     "caught": true
+    },
+    {
+     "name": "A closed match still counts as filed",
+     "caught": true
+    },
+    {
+     "name": "A new text after a reply cannot be answered",
+     "caught": true
+    },
+    {
+     "name": "Two heirs share one text thread",
+     "caught": true
     }
    ]
   },
   "missed": {
-   "passed": 8,
-   "total": 8,
+   "passed": 13,
+   "total": 13,
    "files": [
     "test/missed-calls.test.js"
    ],
@@ -220,6 +295,26 @@
     {
      "name": "the live replay passes",
      "ok": true
+    },
+    {
+     "name": "the seller hangs up while the rep's phone rings and no dial result comes: the rep's phone status still opens the missed call",
+     "ok": true
+    },
+    {
+     "name": "the rep answers: the rep's phone going \"completed\" opens nothing",
+     "ok": true
+    },
+    {
+     "name": "the assigned rep is offline at 9:12: voicemail, a missed call, and no ringing or dial result in the webhook log",
+     "ok": true
+    },
+    {
+     "name": "Luis takes the missed call on Dana's lead: it tops Luis's next calls and drops to the bottom of Dana's, saying who has it",
+     "ok": true
+    },
+    {
+     "name": "a visit opens at 9:12 with Denise's missed call on every desk, waiting for a claim, then plays on",
+     "ok": true
     }
    ],
    "mutants": [
@@ -241,6 +336,14 @@
     },
     {
      "name": "The seller hanging up closes the missed call",
+     "caught": true
+    },
+    {
+     "name": "A seller who hangs up during the ring leaves no missed call",
+     "caught": true
+    },
+    {
+     "name": "A claimed call stays on the other rep's list",
      "caught": true
     }
    ]
