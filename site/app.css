@@ -30,7 +30,7 @@ time, .num, .clock, .q-time, .wire-time, .phone { font-variant-numeric: tabular-
 .mast-name { font-weight: 700; }
 .mast-sim { color: #c9d2e0; }
 
-main { max-width: 1440px; margin: 0 auto; padding: 0 32px; }
+main { max-width: 1440px; margin: 0 auto; padding: 0 32px; overflow-x: clip; } /* the stamp's press animation must never widen the page */
 
 /* intro */
 .intro { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px; align-items: end; padding: 44px 0 28px; }
